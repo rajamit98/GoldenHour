@@ -1,0 +1,324 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // PILLAR 0: Global Default-Deny Safety Net
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Phase 3: Reusable Hardened Global Helpers
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidShortId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 32 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidStringList(arr, maxItems, maxItemLen) {
+      return arr is list
+        && arr.size() <= maxItems
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxItemLen));
+    }
+
+    function isValidMapList(arr, maxItems) {
+      return arr is list
+        && arr.size() <= maxItems
+        && (arr.size() == 0 || arr[0] is map);
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'activeRole', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'activeRole', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && isValidBoundedString(data.displayName, 1, 120)
+        && isValidBoundedString(data.email, 3, 200)
+        && data.activeRole in ['paramedic', 'er']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrip(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'tripId',
+          'status',
+          'injuries',
+          'allergies',
+          'vitalsTimeline',
+          'given',
+          'severityLevel',
+          'severityHeadline',
+          'severityReasoning',
+          'severityFlags',
+          'recommendedCapability',
+          'prepareItems',
+          'preAlertSent',
+          'hospitalId',
+          'hospitalName',
+          'etaMinutes',
+          'sentAt',
+          'mapsUrl',
+          'erAcknowledged',
+          'preparedChecklist',
+          'updatedTimeLabel',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'tripId',
+          'status',
+          'age',
+          'gender',
+          'incident',
+          'consciousness',
+          'gcs',
+          'injuries',
+          'allergies',
+          'vitalsTimeline',
+          'given',
+          'severityLevel',
+          'severityHeadline',
+          'severityReasoning',
+          'severityFlags',
+          'recommendedCapability',
+          'prepareItems',
+          'preAlertSent',
+          'hospitalId',
+          'hospitalName',
+          'etaMinutes',
+          'sentAt',
+          'mapsUrl',
+          'erAcknowledged',
+          'acknowledgedAt',
+          'preparedChecklist',
+          'updatedTimeLabel',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidShortId(data.tripId)
+        && data.status in ['active', 'handover_complete']
+        && (!('age' in data) || (data.age is number && data.age >= 0 && data.age <= 130))
+        && (!('gender' in data) || isValidBoundedString(data.gender, 1, 24))
+        && (!('incident' in data) || isValidBoundedString(data.incident, 1, 160))
+        && (!('consciousness' in data) || isValidBoundedString(data.consciousness, 1, 64))
+        && (!('gcs' in data) || (data.gcs is number && data.gcs >= 3 && data.gcs <= 15))
+        && isValidStringList(data.injuries, 15, 120)
+        && isValidStringList(data.allergies, 15, 120)
+        && isValidMapList(data.vitalsTimeline, 30)
+        && isValidMapList(data.given, 20)
+        && data.severityLevel in ['RED', 'YELLOW', 'GREEN']
+        && isValidBoundedString(data.severityHeadline, 1, 200)
+        && isValidBoundedString(data.severityReasoning, 0, 400)
+        && isValidStringList(data.severityFlags, 10, 160)
+        && data.recommendedCapability in ['trauma', 'cardiac', 'burns', 'neuro', 'general']
+        && isValidStringList(data.prepareItems, 10, 100)
+        && data.preAlertSent is bool
+        && isValidId(data.hospitalId)
+        && isValidBoundedString(data.hospitalName, 1, 160)
+        && data.etaMinutes is number && data.etaMinutes >= 1 && data.etaMinutes <= 240
+        && isValidBoundedString(data.sentAt, 1, 16)
+        && isValidBoundedString(data.mapsUrl, 1, 500)
+        && data.erAcknowledged is bool
+        && (!('acknowledgedAt' in data) || isValidBoundedString(data.acknowledgedAt, 1, 16))
+        && data.preparedChecklist is map && data.preparedChecklist.size() <= 15
+        && isValidBoundedString(data.updatedTimeLabel, 1, 16)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditEvent(data, tripId) {
+      return data.keys().hasAll(['tripId', 'ownerId', 'actor', 'action', 'timeLabel', 'createdAt'])
+        && data.keys().hasOnly(['tripId', 'ownerId', 'actor', 'action', 'timeLabel', 'createdAt'])
+        && isValidId(data.tripId)
+        && data.tripId == tripId
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.actor in ['Paramedic', 'GoldenHour Agent', 'Hospital ER', 'System']
+        && isValidBoundedString(data.action, 1, 300)
+        && isValidBoundedString(data.timeLabel, 1, 16)
+        && data.createdAt is timestamp;
+    }
+
+    function isTripParentOwner(tripId) {
+      return exists(/databases/$(database)/documents/trips/$(tripId))
+        && get(/databases/$(database)/documents/trips/$(tripId)).data.ownerId == request.auth.uid;
+    }
+
+    function isTripParentOwnerAfter(tripId) {
+      return existsAfter(/databases/$(database)/documents/trips/$(tripId))
+        && getAfter(/databases/$(database)/documents/trips/$(tripId)).data.ownerId == request.auth.uid;
+    }
+
+    // =========================================================================
+    // Collection: /users/{userId} (PII Isolated, Owner-Only)
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && isOwner(userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'activeRole', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Collection: /trips/{tripId} (Owner-Scoped, Action-Based, Terminal Lock)
+    // =========================================================================
+    match /trips/{tripId} {
+      allow get: if isVerifiedUser()
+        && isValidId(tripId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isVerifiedUser()
+        && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(tripId)
+        && isValidTrip(incoming())
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(tripId)
+        && isValidTrip(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().tripId == existing().tripId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status == 'active'
+        && (
+          // Action 1: Paramedic clinical triage & hospital pre-alert update
+          (
+            incoming().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'age',
+              'gender',
+              'incident',
+              'consciousness',
+              'gcs',
+              'injuries',
+              'allergies',
+              'vitalsTimeline',
+              'given',
+              'severityLevel',
+              'severityHeadline',
+              'severityReasoning',
+              'severityFlags',
+              'recommendedCapability',
+              'prepareItems',
+              'preAlertSent',
+              'hospitalId',
+              'hospitalName',
+              'etaMinutes',
+              'sentAt',
+              'mapsUrl',
+              'erAcknowledged',
+              'acknowledgedAt',
+              'preparedChecklist',
+              'updatedTimeLabel',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Action 2: Hospital ER readiness checklist & acknowledgment
+          (
+            incoming().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'erAcknowledged',
+              'acknowledgedAt',
+              'preparedChecklist',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Action 3: Complete handover (terminal state transition)
+          (
+            incoming().status == 'handover_complete'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+
+      // =======================================================================
+      // Subcollection: /trips/{tripId}/auditEvents/{eventId} (Master Gate)
+      // =======================================================================
+      match /auditEvents/{eventId} {
+        allow get: if isVerifiedUser()
+          && isValidId(tripId)
+          && isValidId(eventId)
+          && existing().ownerId == request.auth.uid
+          && isTripParentOwner(tripId);
+
+        allow list: if isVerifiedUser()
+          && isValidId(tripId)
+          && existing().ownerId == request.auth.uid
+          && isTripParentOwner(tripId);
+
+        allow create: if isVerifiedUser()
+          && isValidId(tripId)
+          && isValidId(eventId)
+          && isValidAuditEvent(incoming(), tripId)
+          && incoming().createdAt == request.time
+          && isTripParentOwnerAfter(tripId);
+
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

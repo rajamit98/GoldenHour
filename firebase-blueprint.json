@@ -1,0 +1,287 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated GoldenHour clinician profile (paramedic or ER staff) storing private identity info and active workspace tab preference.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the signed-in user."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name from Google Auth."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 200,
+          "description": "Verified email address of the clinician (PII, owner-read only)."
+        },
+        "activeRole": {
+          "type": "string",
+          "enum": ["paramedic", "er"],
+          "description": "Last selected workspace tab preference."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "email", "activeRole", "createdAt", "updatedAt"]
+    },
+    "AmbulanceTrip": {
+      "title": "AmbulanceTrip",
+      "description": "Live ambulance triage record, vitals timeline, severity assessment, and hospital ER pre-alert state.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the clinician who owns this trip record."
+        },
+        "tripId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Ambulance trip identifier such as A-214."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "handover_complete"],
+          "description": "Lifecycle state of the ambulance trip; handover_complete is terminal."
+        },
+        "age": {
+          "type": "number",
+          "description": "Estimated patient age in years (0 to 130)."
+        },
+        "gender": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Patient gender."
+        },
+        "incident": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Brief description of the emergency incident."
+        },
+        "consciousness": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Consciousness level (e.g. Alert, Confused, Drowsy, Unconscious)."
+        },
+        "gcs": {
+          "type": "number",
+          "description": "Glasgow Coma Scale score (3 to 15)."
+        },
+        "injuries": {
+          "type": "array",
+          "description": "Bounded list of up to 15 injury descriptions (max 120 chars each)."
+        },
+        "allergies": {
+          "type": "array",
+          "description": "Bounded list of up to 15 allergy strings (max 120 chars each)."
+        },
+        "vitalsTimeline": {
+          "type": "array",
+          "description": "Bounded chronological list of up to 30 timestamped vitals objects."
+        },
+        "given": {
+          "type": "array",
+          "description": "Bounded list of up to 20 administered treatment objects."
+        },
+        "severityLevel": {
+          "type": "string",
+          "enum": ["RED", "YELLOW", "GREEN"],
+          "description": "Computed clinical triage level."
+        },
+        "severityHeadline": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Short Hinglish/English red-flag or triage summary."
+        },
+        "severityReasoning": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Clinical reasoning note backing the severity score."
+        },
+        "severityFlags": {
+          "type": "array",
+          "description": "Bounded list of up to 10 active clinical flags (max 160 chars each)."
+        },
+        "recommendedCapability": {
+          "type": "string",
+          "enum": ["trauma", "cardiac", "burns", "neuro", "general"],
+          "description": "Recommended receiving hospital capability."
+        },
+        "prepareItems": {
+          "type": "array",
+          "description": "Bounded list of up to 10 ER preparation items (max 100 chars each)."
+        },
+        "preAlertSent": {
+          "type": "boolean",
+          "description": "Whether a live ER pre-alert has been dispatched."
+        },
+        "hospitalId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identifier of the selected destination hospital."
+        },
+        "hospitalName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Name of the selected destination hospital."
+        },
+        "etaMinutes": {
+          "type": "number",
+          "description": "Estimated ambulance arrival time in minutes (1 to 240)."
+        },
+        "sentAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "description": "HH:MM time string when pre-alert was sent."
+        },
+        "mapsUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Google Maps directions URL to the destination hospital."
+        },
+        "erAcknowledged": {
+          "type": "boolean",
+          "description": "Whether the receiving ER team acknowledged the incoming pre-alert."
+        },
+        "acknowledgedAt": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "Optional HH:MM time string when ER acknowledged."
+        },
+        "preparedChecklist": {
+          "type": "object",
+          "description": "Map of ER preparation item labels to boolean readiness flags (max 15 keys)."
+        },
+        "updatedTimeLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "description": "HH:MM label of the last clinical update."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the trip document was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the trip document was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "tripId",
+        "status",
+        "injuries",
+        "allergies",
+        "vitalsTimeline",
+        "given",
+        "severityLevel",
+        "severityHeadline",
+        "severityReasoning",
+        "severityFlags",
+        "recommendedCapability",
+        "prepareItems",
+        "preAlertSent",
+        "hospitalId",
+        "hospitalName",
+        "etaMinutes",
+        "sentAt",
+        "mapsUrl",
+        "erAcknowledged",
+        "preparedChecklist",
+        "updatedTimeLabel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TripAuditEvent": {
+      "title": "TripAuditEvent",
+      "description": "Immutable append-only audit log entry recording clinical confirmations, pre-alerts, ER readiness, and handovers for a parent trip.",
+      "type": "object",
+      "properties": {
+        "tripId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Document ID of the parent trip."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the clinician who owns the parent trip."
+        },
+        "actor": {
+          "type": "string",
+          "enum": ["Paramedic", "GoldenHour Agent", "Hospital ER", "System"],
+          "description": "Actor who triggered this audit event."
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "Concise human-readable description of the recorded action."
+        },
+        "timeLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "description": "HH:MM time string for UI display."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the audit entry was recorded."
+        }
+      },
+      "required": ["tripId", "ownerId", "actor", "action", "timeLabel", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private clinician profile document containing PII (email) accessible exclusively by the owning verified user."
+    },
+    "/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/AmbulanceTrip" },
+      "description": "Live ambulance triage and ER pre-alert documents owned by the authenticated clinician."
+    },
+    "/trips/{tripId}/auditEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/TripAuditEvent" },
+      "description": "Immutable append-only audit trail subcollection gated by parent trip ownership."
+    }
+  }
+}

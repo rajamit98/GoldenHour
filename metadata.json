@@ -1,0 +1,6 @@
+{
+  "name": "GoldenHour",
+  "description": "Voice AI co-pilot for ambulance paramedics. The paramedic just talks. The hospital is ready before the ambulance arrives.",
+  "requestFramePermissions": ["microphone", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

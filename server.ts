@@ -37,6 +37,12 @@ import {
   type OverpassElement,
   type PhotonFeature,
 } from './src/lib/nearbyHospitals.ts';
+import {
+  filterIndiaCities,
+  parsePhotonIndiaCities,
+  type IndiaCity,
+  type PhotonCityFeature,
+} from './src/lib/indiaCities.ts';
 import type {
   ERPatientCard,
   PreAlertState,
@@ -208,6 +214,61 @@ async function startServer() {
       res.status(502).json({
         error: 'Hospital nahi mil paaye, dobara try karo',
       });
+    }
+  });
+
+  // Zero-key All-India city / town search (instant curated match + live OSM Photon/Nominatim for any Indian town)
+  app.get('/api/cities/search', async (req, res) => {
+    const q = String(req.query.q ?? '').trim();
+    if (!q) {
+      res.json({ cities: filterIndiaCities('') });
+      return;
+    }
+
+    const localMatches = filterIndiaCities(q, 12);
+    if (q.length < 2) {
+      res.json({ cities: localMatches });
+      return;
+    }
+
+    const mergeCities = (remote: IndiaCity[]) => {
+      const seen = new Set(
+        localMatches.map((c) => `${c.name.toLowerCase()}|${c.state.toLowerCase()}`)
+      );
+      const merged = [...localMatches];
+      for (const item of remote) {
+        const key = `${item.name.toLowerCase()}|${item.state.toLowerCase()}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          merged.push(item);
+        }
+      }
+      return merged.slice(0, 18);
+    };
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      try {
+        const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(
+          `${q}, India`
+        )}&limit=10&osm_tag=place&bbox=68.0,6.5,97.5,37.5`;
+        const response = await fetch(photonUrl, {
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': 'GoldenHour-Ambulance-CoPilot/1.0',
+          },
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = (await response.json()) as { features?: PhotonCityFeature[] };
+        const remoteCities = parsePhotonIndiaCities(data.features ?? []);
+        res.json({ cities: mergeCities(remoteCities) });
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      res.json({ cities: localMatches });
     }
   });
 

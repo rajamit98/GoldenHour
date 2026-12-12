@@ -32,6 +32,16 @@ interface Coordinates {
   lng: number;
 }
 
+// Fallback when GPS is blocked or unavailable (desktop browsers, denied permission, indoor/no fix).
+const FALLBACK_CITIES: Array<{ name: string; lat: number; lng: number }> = [
+  { name: 'Patna', lat: 25.6093, lng: 85.1376 },
+  { name: 'Delhi', lat: 28.6139, lng: 77.209 },
+  { name: 'Lucknow', lat: 26.8467, lng: 80.9462 },
+  { name: 'Kolkata', lat: 22.5726, lng: 88.3639 },
+  { name: 'Mumbai', lat: 19.076, lng: 72.8777 },
+  { name: 'Bengaluru', lat: 12.9716, lng: 77.5946 },
+];
+
 export function HospitalMatchSheet({
   open,
   severity,
@@ -45,6 +55,7 @@ export function HospitalMatchSheet({
   const [radiusKm, setRadiusKm] = useState<number>(5);
   const [autoSelectedName, setAutoSelectedName] = useState<string | null>(null);
   const [selectionNotice, setSelectionNotice] = useState<string | null>(null);
+  const [locationLabel, setLocationLabel] = useState<string | null>(null);
 
   const requestIdRef = useRef(0);
   const onSelectRef = useRef(onSelectNearbyHospital);
@@ -109,25 +120,51 @@ export function HospitalMatchSheet({
       return;
     }
 
+    const onFix = (position: GeolocationPosition) => {
+      if (requestIdRef.current !== reqId) return;
+      const lat = Number(position.coords.latitude.toFixed(6));
+      const lng = Number(position.coords.longitude.toFixed(6));
+      setCoords({ lat, lng });
+      setLocationLabel(null);
+      void fetchNearbyHospitals(lat, lng, reqId);
+    };
+
+    // 1st try: high-accuracy GPS. If it fails or times out (not a hard denial),
+    // retry once with network/Wi-Fi location, then fall back to the city picker.
     navigator.geolocation.getCurrentPosition(
-      (position) => {
+      onFix,
+      (err) => {
         if (requestIdRef.current !== reqId) return;
-        const lat = Number(position.coords.latitude.toFixed(6));
-        const lng = Number(position.coords.longitude.toFixed(6));
-        setCoords({ lat, lng });
-        void fetchNearbyHospitals(lat, lng, reqId);
-      },
-      () => {
-        if (requestIdRef.current !== reqId) return;
-        setStatus('permission_denied');
+        if (err.code === err.PERMISSION_DENIED) {
+          setStatus('permission_denied');
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          onFix,
+          () => {
+            if (requestIdRef.current !== reqId) return;
+            setStatus('permission_denied');
+          },
+          { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
+        );
       },
       {
         enableHighAccuracy: true,
-        timeout: 12000,
+        timeout: 10000,
         maximumAge: 30000,
       }
     );
   }, [fetchNearbyHospitals]);
+
+  const searchFromCity = useCallback(
+    (city: { name: string; lat: number; lng: number }) => {
+      const reqId = ++requestIdRef.current;
+      setCoords({ lat: city.lat, lng: city.lng });
+      setLocationLabel(city.name);
+      void fetchNearbyHospitals(city.lat, city.lng, reqId);
+    },
+    [fetchNearbyHospitals]
+  );
 
   useEffect(() => {
     if (open) {
@@ -160,6 +197,7 @@ export function HospitalMatchSheet({
               {status === 'ready'
                 ? `${hospitals.length} hospital mile (${radiusKm} km radius) · Paramedic koi bhi chun sakta hai`
                 : 'Aapki live GPS location se aas paas ke hospital dhoond rahe hain'}
+              {status === 'ready' && locationLabel ? ` · Location: ${locationLabel} (manual)` : ''}
             </p>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -217,8 +255,20 @@ export function HospitalMatchSheet({
                   Location allow karo taaki paas ke hospital dikh sakein
                 </p>
                 <p className="text-xs text-slate-300">
-                  Browser settings mein location permission on karein aur dobara try karein.
+                  Browser settings mein location permission on karein aur dobara try karein, ya neeche apna shehar chunein.
                 </p>
+              </div>
+              <div data-testid="city-fallback" className="flex flex-wrap justify-center gap-2">
+                {FALLBACK_CITIES.map((city) => (
+                  <button
+                    key={city.name}
+                    type="button"
+                    onClick={() => searchFromCity(city)}
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[#F3F6FA] text-sm font-semibold transition-colors"
+                  >
+                    {city.name}
+                  </button>
+                ))}
               </div>
               <button
                 type="button"
